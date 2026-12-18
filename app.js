@@ -22,7 +22,11 @@ let tab = 'Today', day = today();
 
 // First open from the link Work Desk on the PC gives: ...#u=<script url>&k=<key>
 const h = new URLSearchParams(location.hash.slice(1));
-if (h.get('u') && h.get('k')) { st.url = h.get('u'); st.key = h.get('k'); st.pullAt = 0; keep(); history.replaceState(null, '', location.pathname); }
+// The iPhone keeps a home-screen app's storage apart from Safari's. So the link stays in the address bar:
+// "Add to Home Screen" saves it, settings included, and the home-screen app reads them when it opens.
+if (h.get('u') && h.get('k') && (h.get('u') !== st.url || h.get('k') !== st.key)) { st.url = h.get('u'); st.key = h.get('k'); st.pullAt = 0; keep(); }
+const fromLink = s => { const p = new URLSearchParams(String(s).split('#')[1] || ''); return p.get('u') && p.get('k') ? { url: p.get('u'), key: p.get('k') } : null; };
+const inSafari = !navigator.standalone && !matchMedia('(display-mode: standalone)').matches;
 
 const tasks = () => Object.values(st.tasks).filter(t => !t.deleted);
 const clients = () => Object.values(st.clients).filter(c => !c.deleted && !c.archived);
@@ -107,8 +111,8 @@ function render() {
 }
 function setup() {
   $('#main').innerHTML = `<div class="box"><h2 style="margin-top:0">Connect to Work Desk</h2>
-  <p class="mute">Open Work Desk on the PC, click "Phone sync" and scan the code with the iPhone camera. Or paste the two values here.</p>
-  <form id="setupForm"><input name="url" placeholder="Sync address (https://script.google.com/...)" required><input name="key" placeholder="Sync key" required><button class="primary">Connect</button></form></div>`;
+  <p class="mute">Open Work Desk on the PC and click "Phone sync". Scan the code with the iPhone camera, or copy the phone link and paste it below. The sync address and key are shown there too.</p>
+  <form id="setupForm"><input name="url" placeholder="Paste the phone link, or the sync address" required><input name="key" placeholder="Sync key (not needed with the phone link)"><button class="primary">Connect</button></form></div>`;
 }
 function renderToday() {
   const d = today(), all = tasks();
@@ -117,7 +121,7 @@ function renderToday() {
   const list = [...fin, ...open].sort((a, b) => (a.assigned || '').localeCompare(b.assigned || ''));
   const groups = {};
   for (const t of list) (groups[nameOf(t)] ??= []).push(t);
-  $('#main').innerHTML = `<div class="hero"><h2>${greet()}, Harshal</h2><p>${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+  $('#main').innerHTML = `${inSafari && h.get('k') ? '<div class="box"><b>Connected.</b> Now tap Share &rarr; <i>Add to Home Screen</i>, so the home-screen app keeps this connection.</div>' : ''}<div class="hero"><h2>${greet()}, Harshal</h2><p>${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
   <div class="bar"><u style="width:${pct}%"></u></div><span class="mute">${fin.length} done · ${open.length} remaining · ${pct}%</span></div>
   <h2>Add work from ${SME}</h2>
   <form id="add" class="box">${clientInput()}<div class="two"><select name="type" aria-label="Work">${opts(TYPES)}</select><input name="count" type="number" inputmode="numeric" min="1" max="50" value="1" aria-label="How many"></div><button class="primary">Add</button></form>
@@ -152,7 +156,11 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('submit', async e => {
   e.preventDefault(); const f = e.target, v = Object.fromEntries(new FormData(f));
-  if (f.id === 'setupForm') { st.url = v.url.trim(); st.key = v.key.trim(); st.pullAt = 0; keep(); render(); sync(); return; }
+  if (f.id === 'setupForm') {
+    const got = fromLink(v.url.trim()) || { url: v.url.trim(), key: v.key.trim() };
+    if (!got.key) return toast('Paste the phone link from Work Desk, or fill in the sync key too.', true);
+    st.url = got.url; st.key = got.key; st.pullAt = 0; keep(); render(); sync(); return;
+  }
   const n = Math.min(50, Math.max(1, parseInt(v.count) || 1));
   let changes = [];
   if (f.id === 'daily' && v.status === 'Change') { const note = await ask('What change is needed?', true); if (note === null) return; changes = [{ date: today(), note: note.trim() || 'Change' }]; }
